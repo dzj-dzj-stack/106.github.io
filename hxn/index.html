@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>北京市地铁动态运行图</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+      background: #0a0e27;
+      color: #fff;
+      overflow: hidden;
+      height: 100vh;
+    }
+
+    .header {
+      background: linear-gradient(180deg, #1a1f3a 0%, #0f1429 100%);
+      padding: 12px 20px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+      z-index: 100;
+      position: relative;
+    }
+
+    .title {
+      font-size: 20px;
+      font-weight: bold;
+      color: #fff;
+    }
+
+    .info-bar {
+      display: flex;
+      gap: 30px;
+      font-size: 14px;
+      color: #a0aec0;
+    }
+
+    .info-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .info-label {
+      color: #718096;
+    }
+
+    .info-value {
+      color: #fff;
+      font-weight: 600;
+      font-family: 'Courier New', monospace;
+    }
+
+    .container {
+      position: relative;
+      width: 100%;
+      height: calc(100vh - 60px);
+      overflow: hidden;
+      background: #0a0e27;
+    }
+
+    .map-wrapper {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      overflow: auto;
+      cursor: grab;
+    }
+
+    .map-wrapper.dragging {
+      cursor: grabbing;
+    }
+
+    .map-stage {
+      position: relative;
+      min-width: 100%;
+      min-height: 100%;
+    }
+
+    .map-image {
+      display: block;
+      max-width: none;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    .trains-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .train-icon {
+      position: absolute;
+      width: 0;
+      height: 0;
+      border-style: solid;
+      /* 梯形小方块样式 - 根据实际图片调整 */
+      border-left: 4px solid transparent;
+      border-right: 4px solid transparent;
+      border-bottom: 8px solid #ffd700;
+      border-top: 0;
+      transform: translate(-50%, -50%);
+      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
+      transition: transform 0.1s linear;
+    }
+
+    .loading {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      color: #a0aec0;
+      font-size: 16px;
+      z-index: 10;
+    }
+
+    .controls {
+      position: absolute;
+      bottom: 20px;
+      right: 20px;
+      display: flex;
+      gap: 10px;
+      z-index: 50;
+    }
+
+    .btn {
+      padding: 8px 16px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 6px;
+      color: #fff;
+      cursor: pointer;
+      font-size: 14px;
+      transition: all 0.3s;
+      backdrop-filter: blur(10px);
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    .btn:active {
+      transform: scale(0.95);
+    }
+
+    .error-message {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(15, 26, 51, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 12px;
+      padding: 20px;
+      max-width: 500px;
+      text-align: center;
+      z-index: 20;
+    }
+
+    .error-message h2 {
+      color: #ff6b6b;
+      margin-bottom: 10px;
+    }
+
+    .error-message p {
+      color: #a0aec0;
+      line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="title">北京市地铁动态运行图</div>
+    <div class="info-bar">
+      <div class="info-item">
+        <span class="info-label">演示时间:</span>
+        <span class="info-value" id="demoTime">18:04:59</span>
+      </div>
+      <div class="info-item">
+        <span class="info-label">运行列车数:</span>
+        <span class="info-value" id="trainCount">0</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="map-wrapper" id="mapWrapper">
+      <div class="map-stage" id="mapStage">
+        <img id="mapImage" class="map-image" src="./assets/beijing-subway.png" alt="北京地铁线路图">
+        <div class="trains-overlay" id="trainsOverlay"></div>
+      </div>
+    </div>
+    <div class="loading" id="loading">正在加载地铁图...</div>
+    <div class="controls">
+      <button class="btn" id="btnReset">复位</button>
+      <button class="btn" id="btnFit">适配屏幕</button>
+    </div>
+    <div class="error-message" id="errorMessage" style="display: none;">
+      <h2>图片加载失败</h2>
+      <p>请确保 <code>assets/beijing-subway.png</code> 文件存在</p>
+    </div>
+  </div>
+
+  <script>
+    const mapImage = document.getElementById('mapImage');
+    const trainsOverlay = document.getElementById('trainsOverlay');
+    const mapWrapper = document.getElementById('mapWrapper');
+    const mapStage = document.getElementById('mapStage');
+    const loading = document.getElementById('loading');
+    const errorMessage = document.getElementById('errorMessage');
+    const demoTimeEl = document.getElementById('demoTime');
+    const trainCountEl = document.getElementById('trainCount');
+    const btnReset = document.getElementById('btnReset');
+    const btnFit = document.getElementById('btnFit');
+
+    // 地铁线路数据 - 使用相对坐标（百分比），需要根据实际图片调整
+    // 这些坐标应该对应图片上实际线路的位置
+    const subwayLines = [
+      {
+        name: '1号线',
+        color: '#E4002B',
+        // 线路路径点（相对坐标 0-1）
+        path: [
+          { x: 0.15, y: 0.5 },
+          { x: 0.25, y: 0.5 },
+          { x: 0.35, y: 0.5 },
+          { x: 0.45, y: 0.5 },
+          { x: 0.55, y: 0.5 },
+          { x: 0.65, y: 0.5 },
+          { x: 0.75, y: 0.5 },
+          { x: 0.85, y: 0.5 }
+        ],
+        trainCount: 3 // 这条线路上的列车数量
+      },
+      {
+        name: '2号线',
+        color: '#0039A6',
+        path: [
+          { x: 0.4, y: 0.3 },
+          { x: 0.5, y: 0.3 },
+          { x: 0.6, y: 0.3 },
+          { x: 0.6, y: 0.5 },
+          { x: 0.6, y: 0.7 },
+          { x: 0.5, y: 0.7 },
+          { x: 0.4, y: 0.7 },
+          { x: 0.4, y: 0.5 }
+        ],
+        trainCount: 4
+      },
+      {
+        name: '4号线',
+        color: '#00A1E9',
+        path: [
+          { x: 0.3, y: 0.2 },
+          { x: 0.3, y: 0.35 },
+          { x: 0.3, y: 0.5 },
+          { x: 0.3, y: 0.65 },
+          { x: 0.3, y: 0.8 }
+        ],
+        trainCount: 2
+      },
+      {
+        name: '5号线',
+        color: '#A05EB5',
+        path: [
+          { x: 0.2, y: 0.25 },
+          { x: 0.3, y: 0.35 },
+          { x: 0.4, y: 0.45 },
+          { x: 0.5, y: 0.55 },
+          { x: 0.6, y: 0.65 }
+        ],
+        trainCount: 2
+      },
+      {
+        name: '10号线',
+        color: '#C0A86C',
+        path: [
+          { x: 0.2, y: 0.4 },
+          { x: 0.3, y: 0.4 },
+          { x: 0.4, y: 0.4 },
+          { x: 0.5, y: 0.4 },
+          { x: 0.6, y: 0.4 },
+          { x: 0.7, y: 0.4 },
+          { x: 0.7, y: 0.5 },
+          { x: 0.7, y: 0.6 },
+          { x: 0.6, y: 0.6 },
+          { x: 0.5, y: 0.6 },
+          { x: 0.4, y: 0.6 },
+          { x: 0.3, y: 0.6 },
+          { x: 0.2, y: 0.6 }
+        ],
+        trainCount: 5
+      }
+    ];
+
+    let trains = [];
+    let isRunning = false;
+    let startTime = null;
+    let animationFrameId = null;
+    const DURATION = 30000; // 30秒
+    let imgRect = null;
+
+    // 计算路径总长度
+    function getPathLength(path) {
+      let length = 0;
+      for (let i = 1; i < path.length; i++) {
+        const dx = path[i].x - path[i-1].x;
+        const dy = path[i].y - path[i-1].y;
+        length += Math.sqrt(dx * dx + dy * dy);
+      }
+      return length;
+    }
+
+    // 根据进度获取路径上的点
+    function getPointOnPath(path, progress) {
+      if (progress <= 0) return path[0];
+      if (progress >= 1) return path[path.length - 1];
+
+      // 计算总长度
+      const segments = [];
+      let totalLength = 0;
+      for (let i = 1; i < path.length; i++) {
+        const dx = path[i].x - path[i-1].x;
+        const dy = path[i].y - path[i-1].y;
+        const segLength = Math.sqrt(dx * dx + dy * dy);
+        segments.push({
+          start: path[i-1],
+          end: path[i],
+          length: segLength
+        });
+        totalLength += segLength;
+      }
+
+      // 找到目标位置所在的线段
+      let targetLength = progress * totalLength;
+      let currentLength = 0;
+      
+      for (let seg of segments) {
+        if (currentLength + seg.length >= targetLength) {
+          const segProgress = (targetLength - currentLength) / seg.length;
+          return {
+            x: seg.start.x + (seg.end.x - seg.start.x) * segProgress,
+            y: seg.start.y + (seg.end.y - seg.start.y) * segProgress
+          };
+        }
+        currentLength += seg.length;
+      }
+
+      return path[path.length - 1];
+    }
+
+    // 计算两点之间的角度
+    function getAngle(p1, p2) {
+      return Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180 / Math.PI;
+    }
+
+    // 将相对坐标转换为绝对像素坐标
+    function relativeToAbsolute(relX, relY) {
+      if (!imgRect) return { x: 0, y: 0 };
+      return {
+        x: relX * imgRect.width + imgRect.left,
+        y: relY * imgRect.height + imgRect.top
+      };
+    }
+
+    // 创建列车图标
+    function createTrainIcon(line, initialProgress) {
+      const trainDiv = document.createElement('div');
+      trainDiv.className = 'train-icon';
+      
+      // 设置颜色（根据线路）
+      trainDiv.style.borderBottomColor = line.color || '#ffd700';
+      
+      // 初始位置
+      const initialPoint = getPointOnPath(line.path, initialProgress);
+      const absPos = relativeToAbsolute(initialPoint.x, initialPoint.y);
+      trainDiv.style.left = absPos.x + 'px';
+      trainDiv.style.top = absPos.y + 'px';
+      
+      trainsOverlay.appendChild(trainDiv);
+      
+      return {
+        element: trainDiv,
+        line: line,
+        progress: initialProgress,
+        speed: 0.00008 // 非常慢的速度（每帧移动的进度，约30秒移动一小段）
+      };
+    }
+
+    // 初始化所有列车
+    function initTrains() {
+      trainsOverlay.innerHTML = '';
+      trains = [];
+      
+      subwayLines.forEach(line => {
+        // 为每条线路创建多个列车，错开位置
+        for (let i = 0; i < line.trainCount; i++) {
+          const initialProgress = i / line.trainCount; // 均匀分布
+          const train = createTrainIcon(line, initialProgress);
+          trains.push(train);
+        }
+      });
+      
+      trainCountEl.textContent = trains.length;
+    }
+
+    // 更新列车位置
+    function updateTrains() {
+      if (!isRunning || !imgRect) return;
+      
+      trains.forEach(train => {
+        // 更新进度（非常缓慢）
+        train.progress += train.speed;
+        if (train.progress > 1) {
+          train.progress = 0; // 循环
+        }
+        
+        // 获取当前位置
+        const currentPoint = getPointOnPath(train.line.path, train.progress);
+        const absPos = relativeToAbsolute(currentPoint.x, currentPoint.y);
+        
+        // 计算旋转角度（根据移动方向）
+        const nextProgress = Math.min(train.progress + 0.01, 1);
+        const nextPoint = getPointOnPath(train.line.path, nextProgress);
+        const angle = getAngle(currentPoint, nextPoint);
+        
+        // 更新位置和角度
+        train.element.style.left = absPos.x + 'px';
+        train.element.style.top = absPos.y + 'px';
+        train.element.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
+      });
+      
+      animationFrameId = requestAnimationFrame(updateTrains);
+    }
+
+    // 更新时间显示
+    function updateTime() {
+      if (!isRunning || !startTime) return;
+      
+      const elapsed = Date.now() - startTime;
+      const totalSeconds = Math.floor(elapsed / 1000);
+      
+      // 从18:04:59开始
+      const baseSeconds = 18 * 3600 + 4 * 60 + 59;
+      const currentSeconds = baseSeconds + totalSeconds;
+      
+      const hours = Math.floor(currentSeconds / 3600) % 24;
+      const minutes = Math.floor((currentSeconds % 3600) / 60);
+      const seconds = currentSeconds % 60;
+      
+      const h = String(hours).padStart(2, '0');
+      const m = String(minutes).padStart(2, '0');
+      const s = String(seconds).padStart(2, '0');
+      
+      demoTimeEl.textContent = `${h}:${m}:${s}`;
+
+      // 30秒后停止
+      if (elapsed >= DURATION) {
+        stopAnimation();
+        return;
+      }
+
+      setTimeout(updateTime, 100);
+    }
+
+    // 更新图片位置信息
+    function updateImageRect() {
+      const rect = mapImage.getBoundingClientRect();
+      const stageRect = mapStage.getBoundingClientRect();
+      imgRect = {
+        left: rect.left - stageRect.left,
+        top: rect.top - stageRect.top,
+        width: rect.width,
+        height: rect.height
+      };
+      
+      // 更新覆盖层位置和大小
+      trainsOverlay.style.left = imgRect.left + 'px';
+      trainsOverlay.style.top = imgRect.top + 'px';
+      trainsOverlay.style.width = imgRect.width + 'px';
+      trainsOverlay.style.height = imgRect.height + 'px';
+    }
+
+    // 开始动画
+    function startAnimation() {
+      if (isRunning) return;
+      
+      isRunning = true;
+      startTime = Date.now();
+      updateTime();
+      updateTrains();
+    }
+
+    // 停止动画
+    function stopAnimation() {
+      isRunning = false;
+      if (animationFrameId) {
+        cancelAnimationFrame(animationFrameId);
+      }
+    }
+
+    // 重置
+    function reset() {
+      stopAnimation();
+      initTrains();
+      demoTimeEl.textContent = '18:04:59';
+      setTimeout(() => {
+        startAnimation();
+      }, 500);
+    }
+
+    // 适配屏幕
+    function fitToScreen() {
+      const img = mapImage;
+      if (!img.complete || img.naturalWidth === 0) return;
+      
+      const containerWidth = mapWrapper.clientWidth;
+      const containerHeight = mapWrapper.clientHeight;
+      const imgWidth = img.naturalWidth;
+      const imgHeight = img.naturalHeight;
+      
+      const scale = Math.min(
+        containerWidth / imgWidth,
+        containerHeight / imgHeight
+      ) * 0.95;
+      
+      img.style.width = `${imgWidth * scale}px`;
+      img.style.height = `${imgHeight * scale}px`;
+      
+      // 居中显示
+      const scaledWidth = imgWidth * scale;
+      const scaledHeight = imgHeight * scale;
+      img.style.left = `${(containerWidth - scaledWidth) / 2}px`;
+      img.style.top = `${(containerHeight - scaledHeight) / 2}px`;
+      
+      // 更新位置信息并重新初始化列车
+      setTimeout(() => {
+        updateImageRect();
+        initTrains();
+      }, 100);
+    }
+
+    // 拖拽功能
+    let isDragging = false;
+    let dragStart = { x: 0, y: 0 };
+    let scrollStart = { x: 0, y: 0 };
+
+    mapWrapper.addEventListener('mousedown', (e) => {
+      isDragging = true;
+      mapWrapper.classList.add('dragging');
+      dragStart.x = e.clientX;
+      dragStart.y = e.clientY;
+      scrollStart.x = mapWrapper.scrollLeft;
+      scrollStart.y = mapWrapper.scrollTop;
+    });
+
+    mapWrapper.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      e.preventDefault();
+      const dx = e.clientX - dragStart.x;
+      const dy = e.clientY - dragStart.y;
+      mapWrapper.scrollLeft = scrollStart.x - dx;
+      mapWrapper.scrollTop = scrollStart.y - dy;
+      updateImageRect();
+    });
+
+    mapWrapper.addEventListener('mouseup', () => {
+      isDragging = false;
+      mapWrapper.classList.remove('dragging');
+    });
+
+    mapWrapper.addEventListener('mouseleave', () => {
+      isDragging = false;
+      mapWrapper.classList.remove('dragging');
+    });
+
+    // 图片加载完成
+    mapImage.addEventListener('load', () => {
+      loading.style.display = 'none';
+      errorMessage.style.display = 'none';
+      fitToScreen();
+      setTimeout(() => {
+        startAnimation();
+      }, 500);
+    });
+
+    mapImage.addEventListener('error', () => {
+      loading.style.display = 'none';
+      errorMessage.style.display = 'block';
+    });
+
+    // 窗口大小改变
+    window.addEventListener('resize', () => {
+      fitToScreen();
+    });
+
+    // 按钮事件
+    btnReset.addEventListener('click', reset);
+    btnFit.addEventListener('click', fitToScreen);
+
+    // 定期更新图片位置（处理滚动等情况）
+    setInterval(() => {
+      if (imgRect) {
+        updateImageRect();
+      }
+    }, 100);
+  </script>
+</body>
+</html>
